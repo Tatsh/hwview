@@ -6,6 +6,7 @@ apfs
 apic
 appdir
 appimage
+archs
 armnornvram
 armpe
 armspi
