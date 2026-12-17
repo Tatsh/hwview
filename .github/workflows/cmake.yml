@@ -10,24 +10,40 @@ jobs:
       attestations: write
       contents: write
       id-token: write
-    runs-on: ${{ matrix.os.image }}
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Install deps
-        run: brew install extra-cmake-modules qt
+        run: brew install extra-cmake-modules
+      # The official Qt build is universal; the Homebrew one is not.
+      - name: Install Qt
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06
       - env:
           BUILD_TYPE: ${{ matrix.build-type }}
-          CPACK_SYSTEM_NAME: ${{ matrix.os.cpack_system }}
           WORKSPACE: ${{ github.workspace }}
         run: |
           cmake -G Ninja -B build -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
-            -DCPACK_SYSTEM_NAME="$CPACK_SYSTEM_NAME" \
+            '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' -DCPACK_SYSTEM_NAME=Darwin-universal \
             --install-prefix "$WORKSPACE/build/prefix"
           cmake --build build --config "$BUILD_TYPE" --verbose
           cmake --install "$WORKSPACE/build" --config "$BUILD_TYPE" --verbose
+      - name: Verify universal binaries
+        run: |
+          count=0
+          while IFS= read -r -d '' file; do
+            if file -b "${file}" | grep -q '^Mach-O'; then
+              lipo -verify_arch arm64 x86_64 "${file}"
+              count=$((count + 1))
+            fi
+          done < <(find build/prefix -name '*.app' -prune -exec find {} -type f -print0 \;)
+          if [[ ${count} -eq 0 ]]; then
+            echo '::error::No Mach-O files found in the installed bundle.'
+            exit 1
+          fi
+          echo "${count} Mach-O files are universal."
       - env:
           WORKSPACE: ${{ github.workspace }}
         name: Ad-hoc codesign
@@ -41,7 +57,7 @@ jobs:
         uses: 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9' # v7.0.2
         with:
           if-no-files-found: error
-          name: hwview-${{ matrix.build-type }}-${{ matrix.os.cpack_system }}
+          name: hwview-${{ matrix.build-type }}-Darwin-universal
           path: |
             ${{github.workspace}}/hwview-*.zip
             ${{github.workspace}}/hwview-*.dmg
@@ -78,17 +94,12 @@ jobs:
         uses: 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9' # v7.0.2
         with:
           if-no-files-found: error
-          name: release-manifest-macos-${{ matrix.build-type }}-${{ matrix.os.cpack_system }}
+          name: release-manifest-macos-${{ matrix.build-type }}-Darwin-universal
           path: release-manifest.txt
     strategy:
       fail-fast: false
       matrix:
         build-type: [Debug, Release]
-        os:
-          - cpack_system: Darwin-arm64
-            image: macos-latest
-          - cpack_system: Darwin-x86_64
-            image: macos-15-intel
   build-msys:
     name: 'Build (MSYS2)'
     permissions:

@@ -176,6 +176,7 @@ libqwayland
 libsonnet
 libudev
 linuxdeploy
+lipo
 liteon
 lnxcpu
 lnxpower
